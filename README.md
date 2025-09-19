@@ -22,9 +22,10 @@ This pipeline processes 12GB+ of spatial data across 177 Massachusetts municipal
 ```r
 # Install required packages
 install.packages(c(
-  "targets", "tarchetypes", "crew",
+  "targets", "tarchetypes", "crew", "mirai",
   "sf", "terra", "duckdb", "rmapshaper",
-  "data.table", "tidycensus", "dplyr", "paws.storage"
+  "data.table", "tidycensus", "dplyr", "purrr",
+  "tibble", "readr", "qs", "paws.storage"
 ))
 ```
 

@@ -47,7 +47,7 @@ Rscript -e "targets::tar_meta_sync()"
 ### Development
 ```bash
 # Install required packages
-Rscript -e "install.packages(c('targets', 'tarchetypes', 'crew', 'duckdb', 'sf', 'terra', 'rmapshaper', 'data.table', 'tidycensus', 'dplyr', 'paws.storage'))"
+Rscript -e "install.packages(c('targets', 'tarchetypes', 'crew', 'mirai', 'duckdb', 'sf', 'terra', 'rmapshaper', 'data.table', 'tidycensus', 'dplyr', 'purrr', 'tibble', 'readr', 'qs', 'paws.storage'))"
 
 # Check package versions
 Rscript -e "sessionInfo()"

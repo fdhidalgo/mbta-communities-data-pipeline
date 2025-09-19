@@ -12,9 +12,6 @@ tar_option_set(
     "tarchetypes",
     "crew",
     "mirai",
-    "shiny",
-    "bslib",
-    "mapgl",
     "duckdb",
     "sf",
     "terra",
@@ -316,9 +313,9 @@ list(
     format = "qs"
   ),
   
-  # Create app-specific spatial index with only compliant municipalities
+  # Create final spatial index with only compliant municipalities
   tar_target(
-    name = app_spatial_index,
+    name = final_spatial_index,
     command = create_app_spatial_index(spatial_data_index_with_assessor, compliant_municipalities),
     format = "qs"
   ),
