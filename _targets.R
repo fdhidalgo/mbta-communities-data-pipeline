@@ -316,7 +316,7 @@ list(
   # Create final spatial index with only compliant municipalities
   tar_target(
     name = final_spatial_index,
-    command = create_app_spatial_index(spatial_data_index_with_assessor, compliant_municipalities),
+    command = create_final_spatial_index(spatial_data_index_with_assessor, compliant_municipalities),
     format = "qs"
   ),
   

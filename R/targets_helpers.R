@@ -473,12 +473,12 @@ filter_compliant_municipalities <- function(
   return(compliant_munis)
 }
 
-#' Create app-specific spatial index with only compliant municipalities
+#' Create final spatial index with only compliant municipalities
 #'
 #' @param spatial_data_index_with_assessor Full spatial data index
 #' @param compliant_municipalities Filtered municipality list
-#' @return Filtered spatial index for app use
-create_app_spatial_index <- function(
+#' @return Filtered spatial index for pipeline outputs
+create_final_spatial_index <- function(
   spatial_data_index_with_assessor,
   compliant_municipalities
 ) {
