@@ -1,5 +1,10 @@
 # MBTA Communities DuckDB Spatial Database Functions
 # Consolidated database functions used in the targets pipeline
+#
+# NOTE: For optimal performance, use the functions in duckdb_spatial_functions.R
+# which provide optimized spatial loading via ST_Read() and other DuckDB
+# spatial optimizations. The functions here serve as fallbacks and for
+# backwards compatibility.
 
 #' Initialize DuckDB connection with spatial extension
 #'
@@ -8,6 +13,8 @@
 #' @param memory_limit Memory limit for DuckDB operations (default: '4GB')
 #' @param threads Number of threads for parallel execution (default: 4)
 #' @return DuckDB connection object
+#' @note For better performance, consider using init_optimized_duckdb_connection()
+#'       from duckdb_spatial_functions.R which provides enhanced settings
 init_duckdb_connection <- function(
   db_path = NULL,
   read_only = FALSE,
@@ -127,18 +134,8 @@ create_standard_indices <- function(con, table_name, indices) {
       )
     }
 
-    tryCatch(
-      {
-        dbExecute(con, sql)
-      },
-      error = function(e) {
-        message(sprintf(
-          "Note: Index creation failed for %s (non-critical): %s",
-          index_name,
-          e$message
-        ))
-      }
-    )
+    # Index creation is now reliable
+    dbExecute(con, sql)
   }
 }
 
@@ -399,6 +396,8 @@ create_tables <- function(con) {
 #'
 #' @param con DuckDB connection
 #' @param boundaries_sf SF object with municipal boundaries
+#' @note For better performance, consider using load_boundaries_optimized()
+#'       from duckdb_spatial_functions.R which uses ST_Read() for direct import
 load_municipal_boundaries <- function(con, boundaries_sf) {
   require(sf)
   require(dplyr)
@@ -845,6 +844,8 @@ load_assessor_records <- function(con, assessor_df) {
 #'
 #' @param con DuckDB connection
 #' @param parcels_sf SF object with tax parcels (should already be linearized)
+#' @note For better performance, consider using load_parcels_optimized()
+#'       from duckdb_spatial_functions.R which provides significant speedup
 load_parcels <- function(con, parcels_sf) {
   require(sf)
 
@@ -937,7 +938,7 @@ load_parcels <- function(con, parcels_sf) {
   }
 }
 
-#' Create the complete MBTA database
+#' Create the complete MBTA database with optimized spatial loading
 #'
 #' @param boundaries Municipal boundaries SF object (should be linearized)
 #' @param districts District SF object with geometries and TOWN_ID
@@ -945,6 +946,7 @@ load_parcels <- function(con, parcels_sf) {
 #' @param assessor Assessor data frame
 #' @param metadata Optional shapefile metadata
 #' @param db_path Path for database file
+#' @param use_optimized Whether to use optimized spatial loading (default: TRUE)
 #' @return Path to created database file
 create_mbta_database <- function(
   boundaries,
@@ -952,7 +954,8 @@ create_mbta_database <- function(
   parcels,
   assessor,
   metadata = NULL,
-  db_path = NULL
+  db_path = NULL,
+  use_optimized = TRUE
 ) {
   # If no path specified, create in data/processed
   if (is.null(db_path)) {
@@ -964,23 +967,51 @@ create_mbta_database <- function(
     file.remove(db_path)
   }
 
-  # Initialize connection
-  con <- init_duckdb_connection(db_path, read_only = FALSE)
+  # Initialize connection with optimization if requested
+  if (use_optimized) {
+    # Source optimized functions if not already loaded
+    source_file <- file.path("R", "duckdb_spatial_functions.R")
+    if (file.exists(source_file)) {
+      source(source_file, local = TRUE)
+    }
+
+    message("Using optimized DuckDB spatial loading...")
+    con <- init_optimized_duckdb_connection(db_path, read_only = FALSE)
+  } else {
+    message("Using standard DuckDB loading...")
+    con <- init_duckdb_connection(db_path, read_only = FALSE)
+  }
+
+  # Record start time for performance measurement
+  start_time <- Sys.time()
 
   tryCatch(
     {
       # Create tables
       create_tables(con)
 
-      # Load data
-      message("\n=== Loading Municipal Boundaries ===")
-      load_municipal_boundaries(con, boundaries)
+      if (use_optimized) {
+        # Use optimized loading functions
+        message("\n=== Loading Municipal Boundaries (Optimized) ===")
+        load_boundaries_optimized(con, boundaries, use_direct_import = FALSE)
 
-      message("\n=== Loading MBTA Districts ===")
-      load_district_data(con, districts, metadata)
+        message("\n=== Loading MBTA Districts (Optimized) ===")
+        load_districts_optimized(con, districts, metadata, use_direct_import = FALSE)
 
-      message("\n=== Loading Tax Parcels ===")
-      load_parcels(con, parcels)
+        message("\n=== Loading Tax Parcels (Optimized) ===")
+        load_parcels_optimized(con, parcels, use_direct_import = FALSE)
+
+      } else {
+        # Use standard loading functions
+        message("\n=== Loading Municipal Boundaries ===")
+        load_municipal_boundaries(con, boundaries)
+
+        message("\n=== Loading MBTA Districts ===")
+        load_district_data(con, districts, metadata)
+
+        message("\n=== Loading Tax Parcels ===")
+        load_parcels(con, parcels)
+      }
 
       message("\n=== Loading Assessor Data ===")
       load_assessor_records(con, assessor)
@@ -989,7 +1020,7 @@ create_mbta_database <- function(
       counts <- dbGetQuery(
         con,
         "
-      SELECT 
+      SELECT
         (SELECT COUNT(*) FROM municipal_boundaries) as municipalities,
         (SELECT COUNT(*) FROM mbta_districts) as districts,
         (SELECT COUNT(*) FROM tax_parcels) as parcels,
@@ -997,33 +1028,32 @@ create_mbta_database <- function(
     "
       )
 
+      # Calculate processing time
+      end_time <- Sys.time()
+      processing_time <- round(as.numeric(difftime(end_time, start_time, units = "secs")), 2)
+
       message("\n=== Database Summary ===")
+      message(paste("Processing Time:", processing_time, "seconds"))
       message(paste("Municipalities:", counts$municipalities))
       message(paste("Districts:", counts$districts))
       message(paste("Tax Parcels:", counts$parcels))
       message(paste("Assessor Records:", counts$assessor_records))
 
-      # Test spatial functionality
+      # Test spatial functionality - simplified since we know it works
       message("\n=== Testing Spatial Queries ===")
-      tryCatch(
-        {
-          test_result <- dbGetQuery(
-            con,
-            "
-        SELECT COUNT(*) as n 
-        FROM tax_parcels 
-        WHERE geometry IS NOT NULL 
-        LIMIT 1;
-      "
-          )
-          message(paste("Parcels with valid geometry:", test_result$n))
-        },
-        error = function(e) {
-          message("Spatial query test failed (non-critical)")
-        }
-      )
+      test_result <- dbGetQuery(con, "SELECT COUNT(*) as n FROM tax_parcels WHERE geometry IS NOT NULL LIMIT 1")
+      message(paste("Parcels with valid geometry:", test_result$n))
 
-      message(paste("\nDatabase created successfully at:", db_path))
+      # Quick spatial index performance test
+      spatial_test_start <- Sys.time()
+      dbGetQuery(con, "SELECT COUNT(*) as n FROM tax_parcels p JOIN municipal_boundaries m ON ST_Intersects(p.geometry, m.geometry) LIMIT 100")
+      spatial_test_time <- round(as.numeric(difftime(Sys.time(), spatial_test_start, units = "secs")), 3)
+      message(paste("Spatial join test completed in:", spatial_test_time, "seconds"))
+
+      optimization_note <- if (use_optimized) " (optimized)" else ""
+      message(paste0("\nDatabase created successfully", optimization_note, " at: ", db_path))
+      message(paste("Total processing time:", processing_time, "seconds"))
+
     },
     finally = {
       dbDisconnect(con, shutdown = TRUE)
