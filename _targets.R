@@ -17,14 +17,11 @@ tar_option_set(
     "terra",
     "rmapshaper",
     "data.table",
-    "tidycensus",
     "dplyr",
     "purrr",
     "tibble",
     "readr",
     "qs",
-    "testthat",
-    "roxygen2",
     "paws.storage"
   ),
   controller = crew_controller_local(workers = 10),
@@ -52,14 +49,8 @@ list(
   tar_target(
     name = pipeline_config,
     command = {
-      # Set configuration flags here
-      test_mode <- FALSE  # Set to TRUE for fast debugging with 1000 records
-      use_spatial_approach <- FALSE  # Set to TRUE to use DuckDB ST_Read instead of R
-      
       list(
-        test_mode = test_mode,
-        sample_size = if (test_mode) 1000 else NULL,
-        use_spatial_approach = use_spatial_approach
+        sample_size = NULL
       )
     }
   ),
@@ -247,7 +238,8 @@ list(
   tar_target(
     name = assessor_lookup_tables,
     command = import_lookup_tables("data/raw/assessors_database/MassGIS_L3_Parcels.gdb"),
-    format = "qs"
+    format = "qs",
+    repository = "local"
   ),
   
   # Import raw tax parcel polygons filtered to MBTA communities
@@ -259,14 +251,16 @@ list(
       target_crs = "EPSG:26986",
       limit = pipeline_config$sample_size
     ),
-    format = "qs"
+    format = "qs",
+    repository = "local"
   ),
   
   # Linearize tax parcels (cached step)
   tar_target(
     name = mbta_tax_parcels,
     command = linearize_geometries(mbta_tax_parcels_raw),
-    format = "qs"
+    format = "qs",
+    repository = "local"
   ),
   
   # Import assessor extract data filtered to MBTA communities
@@ -277,7 +271,8 @@ list(
       mbta_town_ids = municipality_lookup_table$TOWN_ID,
       limit = pipeline_config$sample_size
     ),
-    format = "qs"
+    format = "qs",
+    repository = "local"
   ),
   
   # NOTE: L3_OTHLEG_POLY and L3_MISC_POLY targets removed to focus on core MBTA compliance data
@@ -293,7 +288,8 @@ list(
       assessor_data = mbta_assessor_data,
       municipality_lookup = municipality_lookup_table
     ),
-    format = "qs"
+    format = "qs",
+    repository = "local"
   ),
   
   # Generate assessor data summary report
@@ -303,21 +299,24 @@ list(
       validation_results = assessor_data_validation,
       output_file = "data/processed/assessor_data_summary.csv"
     ),
-    format = "qs"
+    format = "qs",
+    repository = "local"
   ),
   
   # Update spatial data index to include assessor data availability
   tar_target(
     name = spatial_data_index_with_assessor,
     command = enhance_index_with_assessor(spatial_data_index, mbta_assessor_data, mbta_tax_parcels, assessor_data_validation),
-    format = "qs"
+    format = "qs",
+    repository = "local"
   ),
   
   # Create final spatial index with only compliant municipalities
   tar_target(
     name = final_spatial_index,
     command = create_final_spatial_index(spatial_data_index_with_assessor, compliant_municipalities),
-    format = "qs"
+    format = "qs",
+    repository = "local"
   ),
   
   # DuckDB Spatial Database Target
@@ -326,27 +325,46 @@ list(
   tar_target(
     name = mbta_duckdb,
     command = {
-      if (pipeline_config$use_spatial_approach) {
-        # Use new DuckDB-native spatial ingestion
-        db_path <- create_mbta_database_spatial(
-          config = pipeline_config,
-          db_path = "data/processed/mbta_spatial.duckdb"
-        )
-      } else {
-        # Use traditional R-based approach
-        db_path <- create_mbta_database(
-          boundaries = mbta_municipal_boundaries,
-          districts = mbta_district_geometries,
-          parcels = mbta_tax_parcels,
-          assessor = mbta_assessor_data,
-          metadata = shapefile_metadata,
-          db_path = "data/processed/mbta_spatial.duckdb"
-        )
-      }
-      
+      # Use traditional R-based approach
+      db_path <- create_mbta_database(
+        boundaries = mbta_municipal_boundaries,
+        districts = mbta_district_geometries,
+        parcels = mbta_tax_parcels,
+        assessor = mbta_assessor_data,
+        metadata = shapefile_metadata,
+        db_path = "data/processed/mbta_spatial.duckdb"
+      )
+
       # Return the path for downstream targets
       return(db_path)
     },
-    format = "file"
+    format = "file",
+    repository = "local"
+  ),
+
+  # S3 Database Publishing Target
+  # Uploads the DuckDB database to S3 for handoff to Shiny application
+  tar_target(
+    name = publish_database_to_s3,
+    command = {
+      # Upload the database to S3 for app consumption
+      s3_result <- upload_database_to_s3(
+        db_path = mbta_duckdb,
+        bucket = "mbta-communities-targets-dhidalgo",
+        key = "releases/mbta_spatial.duckdb",
+        create_metadata = TRUE
+      )
+
+      message("Database published to: ", s3_result$path)
+      message("File size: ", s3_result$file_size_mb, " MB")
+      if (!is.null(s3_result$metadata_path)) {
+        message("Metadata available at: ", s3_result$metadata_path)
+      }
+
+      return(s3_result)
+    },
+    format = "qs",
+    repository = "aws"
+    # Default cue behavior: only runs when mbta_duckdb changes
   )
 )

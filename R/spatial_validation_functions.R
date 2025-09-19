@@ -16,14 +16,6 @@ standardize_names <- function(names) {
   toupper(trimws(names))
 }
 
-#' Safe null coalesce operator
-#' 
-#' @param x Value to check
-#' @param default Default value if x is NULL
-#' @return x if not NULL, otherwise default
-`%||%` <- function(x, default) {
-  if (is.null(x)) default else x
-}
 
 #' Validate shapefile spatial properties
 #' 
@@ -86,143 +78,8 @@ validate_shapefile_spatial <- function(shp_path) {
   })
 }
 
-#' Standardize CRS of shapefile
-#' 
-#' @param shp_path Path to input shapefile
-#' @param target_crs Target CRS (default: MA State Plane)
-#' @param output_dir Output directory (if NULL, overwrites input)
-#' @return Path to output shapefile
-standardize_crs <- function(shp_path, target_crs = "EPSG:26986", output_dir = NULL) {
-  # Read shapefile
-  shp <- sf::st_read(shp_path, quiet = TRUE)
-  
-  # Transform to target CRS
-  shp_transformed <- sf::st_transform(shp, target_crs)
-  
-  # Determine output path
-  if (!is.null(output_dir)) {
-    if (!dir.exists(output_dir)) {
-      dir.create(output_dir, recursive = TRUE)
-    }
-    output_path <- file.path(output_dir, basename(shp_path))
-  } else {
-    output_path <- shp_path
-  }
-  
-  # Write transformed shapefile
-  sf::st_write(shp_transformed, output_path, quiet = TRUE, append = FALSE)
-  
-  return(output_path)
-}
 
-#' Validate shapefile attributes
-#' 
-#' @param shp_path Path to shapefile
-#' @return list with validation results (valid = TRUE/FALSE, message = character, data = optional)
-validate_shapefile_attributes <- function(shp_path) {
-  tryCatch({
-    # Read shapefile
-    shp <- sf::st_read(shp_path, quiet = TRUE)
-    
-    # Get attribute names (excluding geometry)
-    geom_col <- attr(shp, "sf_column")
-    attribute_names <- names(shp)[names(shp) != geom_col]
-    
-    issues <- character()
-    
-    # Check for required fields
-    required_fields <- c("Muni_ID", "Muni", "ZoneName")
-    missing_required <- setdiff(required_fields, attribute_names)
-    if (length(missing_required) > 0) {
-      issues <- c(issues, sprintf("Missing recommended fields: %s", 
-                                paste(missing_required, collapse = ", ")))
-    }
-    
-    # Check for empty attributes
-    empty_attrs <- character()
-    for (attr_name in attribute_names) {
-      if (all(is.na(shp[[attr_name]]) | shp[[attr_name]] == "")) {
-        empty_attrs <- c(empty_attrs, attr_name)
-      }
-    }
-    if (length(empty_attrs) > 0) {
-      issues <- c(issues, sprintf("Empty attributes: %s", 
-                                paste(empty_attrs, collapse = ", ")))
-    }
-    
-    # Return simplified result
-    if (length(issues) == 0) {
-      return(list(
-        valid = TRUE,
-        message = "Shapefile attributes are valid",
-        data = list(
-          attribute_count = length(attribute_names),
-          attribute_names = attribute_names
-        )
-      ))
-    } else {
-      return(list(
-        valid = FALSE,
-        message = paste("Issues found:", paste(issues, collapse = "; ")),
-        data = list(
-          attribute_count = length(attribute_names),
-          missing_fields = missing_required,
-          empty_fields = empty_attrs
-        )
-      ))
-    }
-    
-  }, error = function(e) {
-    return(list(
-      valid = FALSE,
-      message = sprintf("Failed to read attributes: %s", as.character(e)),
-      data = NULL
-    ))
-  })
-}
 
-#' Comprehensive shapefile validation
-#' 
-#' @param shp_path Path to shapefile
-#' @return list with validation results (valid = TRUE/FALSE, message = character, data = optional)
-validate_shapefile_comprehensive <- function(shp_path) {
-  # Run spatial validation
-  spatial_validation <- validate_shapefile_spatial(shp_path)
-  
-  # Run attribute validation
-  attribute_validation <- validate_shapefile_attributes(shp_path)
-  
-  # Combine results
-  if (spatial_validation$valid && attribute_validation$valid) {
-    return(list(
-      valid = TRUE,
-      message = "Shapefile is valid",
-      data = list(
-        file_path = shp_path,
-        spatial_data = spatial_validation$data,
-        attribute_data = attribute_validation$data
-      )
-    ))
-  } else {
-    messages <- character()
-    if (!spatial_validation$valid) {
-      messages <- c(messages, paste("Spatial:", spatial_validation$message))
-    }
-    if (!attribute_validation$valid) {
-      messages <- c(messages, paste("Attributes:", attribute_validation$message))
-    }
-    
-    return(list(
-      valid = FALSE,
-      message = paste(messages, collapse = "; "),
-      data = list(
-        file_path = shp_path,
-        spatial_issues = if (!spatial_validation$valid) spatial_validation$data else NULL,
-        attribute_issues = if (!attribute_validation$valid) attribute_validation$data else NULL
-      )
-    ))
-  }
-}
 
 #' Read shapefile with optional validation
 #' 
@@ -235,8 +92,8 @@ read_shapefile_validated <- function(shp_path, validate = TRUE, target_crs = NUL
   
   # Validate if requested
   if (validate) {
-    validation <- validate_shapefile_comprehensive(shp_path)
-    
+    validation <- validate_shapefile_spatial(shp_path)
+
     if (!validation$valid) {
       warning(paste("Shapefile validation issues for:", shp_path))
       warning(validation$message)
@@ -266,18 +123,6 @@ read_shapefile_validated <- function(shp_path, validate = TRUE, target_crs = NUL
   })
 }
 
-#' Fix invalid geometries in an sf object
-#' 
-#' @param shp sf object
-#' @return sf object with valid geometries
-#' @export
-fix_invalid_geometries <- function(shp) {
-  if (any(!sf::st_is_valid(shp))) {
-    message("Fixing invalid geometries...")
-    shp <- sf::st_make_valid(shp)
-  }
-  return(shp)
-}
 
 #' Generate validation report for multiple shapefiles
 #' 
@@ -289,7 +134,7 @@ generate_validation_report <- function(file_paths, output_file = NULL) {
   
   # Validate each file using base R
   validation_results <- lapply(file_paths, function(shp_path) {
-    validation <- validate_shapefile_comprehensive(shp_path)
+    validation <- validate_shapefile_spatial(shp_path)
     
     # Extract key information for report
     data.frame(
@@ -298,10 +143,8 @@ generate_validation_report <- function(file_paths, output_file = NULL) {
       municipality = basename(dirname(shp_path)),
       is_valid = validation$valid,
       validation_message = validation$message,
-      geometry_count = if (!is.null(validation$data$spatial_data)) 
-                         validation$data$spatial_data$geometry_count else NA,
-      attribute_count = if (!is.null(validation$data$attribute_data)) 
-                          validation$data$attribute_data$attribute_count else NA,
+      geometry_count = if (!is.null(validation$data))
+                         validation$data$geometry_count else NA,
       stringsAsFactors = FALSE
     )
   })

@@ -14,6 +14,8 @@ data/raw/*
 !data/raw/.gitkeep
 data/processed/*
 !data/processed/.gitkeep
+data/organized/*
+!data/organized/.gitkeep
 
 # Temporary files
 *.tmp

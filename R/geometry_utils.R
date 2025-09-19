@@ -77,19 +77,6 @@ linearize_geometries <- function(sf_obj, check_first = TRUE) {
   return(sf_linear)
 }
 
-#' Check if an sf object contains curved geometries
-#'
-#' @param sf_obj An sf object
-#' @return Logical indicating if curved geometries are present
-#' @export
-has_curved_geometries <- function(sf_obj) {
-  if (is.null(sf_obj) || nrow(sf_obj) == 0) {
-    return(FALSE)
-  }
-  
-  geom_types <- unique(sf::st_geometry_type(sf_obj))
-  return(any(grepl("CURVE|SURFACE", as.character(geom_types))))
-}
 
 #' Safely apply st_make_valid to geometries
 #'

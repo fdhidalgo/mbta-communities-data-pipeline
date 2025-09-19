@@ -48,47 +48,6 @@ extract_shapefile_metadata <- function(shp_path) {
   })
 }
 
-#' Parse filename to extract metadata
-#' 
-#' @param filename Name of the shapefile
-#' @param municipality Municipality name for context
-#' @return list with parsed metadata
-parse_filename_metadata <- function(filename, municipality = NULL) {
-  # Remove .shp extension
-  base_name <- gsub("\\.shp$", "", filename, ignore.case = TRUE)
-  
-  # Initialize metadata
-  metadata <- list(
-    original_filename = filename,
-    municipality_from_filename = NA,
-    date_extracted = NA,
-    version_indicator = NA
-  )
-  
-  # Extract municipality name if present in standardized format
-  if (grepl("^[A-Za-z\\s]+_MBTA", base_name, ignore.case = TRUE)) {
-    muni_match <- regmatches(base_name, regexpr("^[A-Za-z\\s]+(?=_MBTA)", base_name, ignore.case = TRUE, perl = TRUE))
-    if (length(muni_match) > 0) {
-      metadata$municipality_from_filename <- muni_match
-    }
-  }
-  
-  # Extract date in YYYYMMDD format
-  date_pattern <- "\\b(20\\d{6})\\b"
-  date_match <- regmatches(base_name, regexpr(date_pattern, base_name))
-  if (length(date_match) > 0) {
-    metadata$date_extracted <- date_match
-  }
-  
-  # Extract version indicators (numbers, letters at end)
-  version_pattern <- "(_\\d+|_[A-Za-z]+)$"
-  version_match <- regmatches(base_name, regexpr(version_pattern, base_name))
-  if (length(version_match) > 0) {
-    metadata$version_indicator <- gsub("^_", "", version_match)
-  }
-  
-  return(metadata)
-}
 
 #' Process all shapefiles and create comprehensive metadata
 #' 
@@ -103,10 +62,7 @@ process_shapefile_metadata <- function(file_paths) {
     
     # Extract spatial metadata
     spatial_meta <- extract_shapefile_metadata(shp_path)
-    
-    # Parse filename metadata
-    filename_meta <- parse_filename_metadata(file_name, municipality)
-    
+
     # Create a single row data frame
     data.frame(
       municipality = municipality,
@@ -121,10 +77,6 @@ process_shapefile_metadata <- function(file_paths) {
       extent_ymax = spatial_meta$extent_ymax %||% NA_real_,
       attribute_fields = spatial_meta$attribute_fields %||% NA_character_,
       file_size = spatial_meta$file_size %||% NA_real_,
-      original_filename = filename_meta$original_filename %||% NA_character_,
-      municipality_from_filename = filename_meta$municipality_from_filename %||% NA_character_,
-      date_extracted = filename_meta$date_extracted %||% NA_character_,
-      version_indicator = filename_meta$version_indicator %||% NA_character_,
       stringsAsFactors = FALSE
     )
   })

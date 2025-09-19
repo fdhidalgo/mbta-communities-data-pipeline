@@ -3,8 +3,6 @@
 
 # Constants
 SQFT_PER_ACRE <- 43560
-TEST_MODE_TOWNS <- 3
-TEST_MODE_LIMIT <- 10000
 MAX_TOWN_ID <- 351
 
 #' Helper function to ensure proper data types for fields
@@ -27,19 +25,13 @@ ensure_field_types <- function(data, field_types) {
 }
 
 #' Build SQL query for assessor layer filtering
-#' 
+#'
 #' @param layer_name Name of the layer
 #' @param mbta_town_ids Vector of TOWN_ID values
 #' @param select_fields Character vector of field names (NULL for all)
-#' @param test_mode Logical, whether in test mode
 #' @return SQL query string
-build_assessor_query <- function(layer_name, mbta_town_ids, select_fields = NULL, test_mode = FALSE) {
-  # Select town IDs based on mode
-  town_ids <- if (test_mode) {
-    head(sort(mbta_town_ids), TEST_MODE_TOWNS)
-  } else {
-    mbta_town_ids
-  }
+build_assessor_query <- function(layer_name, mbta_town_ids, select_fields = NULL) {
+  town_ids <- mbta_town_ids
   
   # Build WHERE clause
   where_clause <- paste0("TOWN_ID IN (", paste(town_ids, collapse = ","), ")")
@@ -156,13 +148,8 @@ import_assessor_layer <- function(gdb_path,
   
   tryCatch({
     # Determine if in test mode
-    test_mode <- !is.null(limit) && limit < TEST_MODE_LIMIT
-    if (test_mode) {
-      message(paste("Test mode: Loading data for", TEST_MODE_TOWNS, "towns"))
-    }
-    
     # Build SQL query
-    query <- build_assessor_query(layer_name, mbta_town_ids, select_fields, test_mode)
+    query <- build_assessor_query(layer_name, mbta_town_ids, select_fields)
     
     # Read layer from geodatabase
     layer_data <- read_layer_from_gdb(gdb_path, layer_name, query)
