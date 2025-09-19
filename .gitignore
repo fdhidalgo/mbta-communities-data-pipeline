@@ -1,0 +1,32 @@
+# R
+.Rhistory
+.Rapp.history
+.RData
+.Ruserdata
+.Renviron
+
+# targets
+_targets/
+!_targets.R
+
+# Data files (keep structure, ignore content)
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+
+# Temporary files
+*.tmp
+*.temp
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.Rproj
+.Rproj.user/
+
+# Logs
+*.log
+logs/
